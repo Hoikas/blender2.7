@@ -157,9 +157,9 @@ struct Mesh *BKE_mesh_new_from_object(
 
 /* *** mesh_runtime.c *** */
 
-void BKE_mesh_runtime_recalc_looptri(struct Mesh *mesh);
-int BKE_mesh_get_looptri_num(struct Mesh *mesh);
-const struct MLoopTri *BKE_mesh_get_looptri_array(struct Mesh *mesh);
+int                    BKE_mesh_runtime_looptri_len(const struct Mesh *mesh);
+void                   BKE_mesh_runtime_looptri_recalc(struct Mesh *mesh);
+const struct MLoopTri *BKE_mesh_runtime_looptri_ensure(struct Mesh *mesh);
 
 /* *** mesh_evaluate.c *** */
 
