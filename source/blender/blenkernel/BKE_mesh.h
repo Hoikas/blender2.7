@@ -156,7 +156,7 @@ struct Mesh *BKE_mesh_new_from_object(
         int apply_modifiers, int settings, int calc_tessface, int calc_undeformed);
 
 /* *** mesh_runtime.c *** */
-
+void                   BKE_mesh_runtime_reset(struct Mesh *mesh);
 int                    BKE_mesh_runtime_looptri_len(const struct Mesh *mesh);
 void                   BKE_mesh_runtime_looptri_recalc(struct Mesh *mesh);
 const struct MLoopTri *BKE_mesh_runtime_looptri_ensure(struct Mesh *mesh);
