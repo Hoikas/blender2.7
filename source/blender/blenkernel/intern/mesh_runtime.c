@@ -54,6 +54,11 @@ void BKE_mesh_runtime_reset(Mesh *mesh)
 	memset(&mesh->runtime, 0, sizeof(mesh->runtime));
 }
 
+void BKE_mesh_runtime_clear_cache(Mesh *mesh)
+{
+	BKE_mesh_runtime_clear_geometry(mesh);
+}
+
 /* This is a ported copy of DM_ensure_looptri_data(dm) */
 /**
  * Ensure the array is large enough
@@ -136,4 +141,11 @@ const MLoopTri *BKE_mesh_runtime_looptri_ensure(Mesh *mesh)
 		BLI_rw_mutex_unlock(&loops_cache_lock);
 	}
 	return looptri;
+}
+
+void BKE_mesh_runtime_clear_geometry(Mesh *mesh)
+{
+	MEM_SAFE_FREE(mesh->runtime.looptris.array);
+	mesh->runtime.looptris.len = 0;
+	mesh->runtime.looptris.len_alloc = 0;
 }

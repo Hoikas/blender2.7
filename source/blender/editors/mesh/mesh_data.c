@@ -1006,6 +1006,8 @@ void ED_mesh_update(Mesh *mesh, bContext *C, bool calc_edges, bool calc_tessface
 		BKE_mesh_tessface_clear(mesh);
 	}
 
+	BKE_mesh_runtime_clear_cache(mesh);
+
 	BKE_mesh_calc_normals(mesh);
 
 	DAG_id_tag_update(&mesh->id, 0);
