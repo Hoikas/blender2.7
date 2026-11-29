@@ -17,6 +17,7 @@
 #ifndef __UTIL_THREAD_H__
 #define __UTIL_THREAD_H__
 
+#include <chrono>
 #include <thread>
 #include <mutex>
 #include <condition_variable>
