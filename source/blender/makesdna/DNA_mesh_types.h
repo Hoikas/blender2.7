@@ -36,6 +36,7 @@ struct MEdge;
 struct MFace;
 struct MLoop;
 struct MLoopCol;
+struct MLoopTri;
 struct MLoopUV;
 struct MPoly;
 struct MTexPoly;
@@ -44,9 +45,20 @@ struct Material;
 struct Mesh;
 struct Multires;
 
+/**
+ * \warning Typical access is done via #BKE_mesh_get_looptri_array, #BKE_mesh_get_looptri_num.
+ */
+struct LooptrisData {
+	/* WARNING! swapping between array (ready-to-be-used data) and array_wip (where data is actually computed)
+	 *          shall always be protected by same lock as one used for looptris computing. */
+	struct MLoopTri *array, *array_wip;
+	int num;
+	int num_alloc;
+};
+
 /* not saved in file! */
 typedef struct MeshRuntime {
-	void *placeholder;
+	struct LooptrisData looptris;
 } MeshRuntime;
 
 typedef struct Mesh {

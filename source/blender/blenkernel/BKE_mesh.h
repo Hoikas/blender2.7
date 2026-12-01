@@ -155,6 +155,12 @@ struct Mesh *BKE_mesh_new_from_object(
         struct Main *bmain, struct Scene *sce, struct Object *ob,
         int apply_modifiers, int settings, int calc_tessface, int calc_undeformed);
 
+/* *** mesh_runtime.c *** */
+
+void BKE_mesh_runtime_recalc_looptri(struct Mesh *mesh);
+int BKE_mesh_get_looptri_num(struct Mesh *mesh);
+const struct MLoopTri *BKE_mesh_get_looptri_array(struct Mesh *mesh);
+
 /* *** mesh_evaluate.c *** */
 
 void BKE_mesh_calc_normals_mapping(
