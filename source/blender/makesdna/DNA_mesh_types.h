@@ -44,6 +44,11 @@ struct Material;
 struct Mesh;
 struct Multires;
 
+/* not saved in file! */
+typedef struct MeshRuntime {
+	void *placeholder;
+} MeshRuntime;
+
 typedef struct Mesh {
 	ID id;
 	struct AnimData *adt;		/* animation data (must be immediately after id for utilities to use it) */
@@ -119,6 +124,8 @@ typedef struct Mesh {
 	short totcol;
 
 	struct Multires *mr DNA_DEPRECATED; /* deprecated multiresolution modeling data, only keep for loading old files */
+
+	MeshRuntime runtime;
 } Mesh;
 
 /* deprecated by MTFace, only here for file reading */
