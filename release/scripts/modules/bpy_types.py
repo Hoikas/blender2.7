@@ -489,6 +489,28 @@ class MeshTessFace(StructRNA):
                     )
 
 
+class MeshLoopTriangle(StructRNA):
+    __slots__ = ()
+
+    @property
+    def center(self):
+        """The midpoint of the face."""
+        face_verts = self.vertices[:]
+        mesh_verts = self.id_data.vertices
+        return (mesh_verts[face_verts[0]].co +
+                mesh_verts[face_verts[1]].co +
+                mesh_verts[face_verts[2]].co
+                ) / 3.0
+
+    @property
+    def edge_keys(self):
+        verts = self.vertices[:]
+        return (ord_ind(verts[0], verts[1]),
+                ord_ind(verts[1], verts[2]),
+                ord_ind(verts[2], verts[0]),
+                )
+
+
 class MeshPolygon(StructRNA):
     __slots__ = ()
 
