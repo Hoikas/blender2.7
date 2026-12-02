@@ -533,6 +533,8 @@ int join_mesh_exec(bContext *C, wmOperator *op)
 	me->ldata = ldata;
 	me->pdata = pdata;
 
+	BKE_mesh_runtime_clear_geometry(me);
+
 	/* tessface data removed above, no need to update */
 	BKE_mesh_update_customdata_pointers(me, false);
 

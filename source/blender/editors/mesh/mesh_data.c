@@ -1322,6 +1322,7 @@ void ED_mesh_calc_tessface(Mesh *mesh, bool free_mpoly)
 		BKE_mesh_tessface_calc(mesh);
 	}
 	if (free_mpoly) {
+		BKE_mesh_runtime_clear_geometry(mesh);
 		CustomData_free(&mesh->ldata, mesh->totloop);
 		CustomData_free(&mesh->pdata, mesh->totpoly);
 		mesh->totloop = 0;

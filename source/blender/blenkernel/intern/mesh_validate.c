@@ -1214,6 +1214,7 @@ void BKE_mesh_strip_loose_polysloops(Mesh *me)
 	}
 
 	MEM_freeN(new_idx);
+	BKE_mesh_runtime_clear_geometry(me);
 }
 
 void BKE_mesh_strip_loose_edges(Mesh *me)
