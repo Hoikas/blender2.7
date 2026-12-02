@@ -100,7 +100,7 @@ static void rna_Mesh_calc_tessface(Mesh *mesh, bool free_mpoly)
 
 static void rna_Mesh_calc_looptri(Mesh *mesh)
 {
-	BKE_mesh_runtime_looptri_ensure(mesh);
+	BKE_mesh_runtime_looptri_recalc(mesh);
 }
 
 static void rna_Mesh_calc_smooth_groups(Mesh *mesh, bool use_bitflags, int *r_poly_group_len,
