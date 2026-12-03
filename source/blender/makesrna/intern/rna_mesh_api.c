@@ -98,6 +98,11 @@ static void rna_Mesh_calc_tessface(Mesh *mesh, bool free_mpoly)
 	ED_mesh_calc_tessface(mesh, free_mpoly != 0);
 }
 
+static void rna_Mesh_calc_looptri(Mesh *mesh)
+{
+	BKE_mesh_runtime_looptri_recalc(mesh);
+}
+
 static void rna_Mesh_calc_smooth_groups(Mesh *mesh, bool use_bitflags, int *r_poly_group_len,
                                         int **r_poly_group, int *r_group_total)
 {
@@ -198,6 +203,7 @@ static void rna_Mesh_flip_normals(Mesh *mesh)
 	BKE_mesh_polygons_flip(mesh->mpoly, mesh->mloop, &mesh->ldata, mesh->totpoly);
 	BKE_mesh_tessface_clear(mesh);
 	BKE_mesh_calc_normals(mesh);
+	BKE_mesh_runtime_clear_geometry(mesh);
 
 	DAG_id_tag_update(&mesh->id, 0);
 }
@@ -261,6 +267,9 @@ void RNA_api_mesh(StructRNA *srna)
 	                "WARNING: This destructive operation removes regular faces, "
 	                "only used on temporary mesh data-blocks to reduce memory footprint of render "
 	                "engines and export scripts");
+
+	func = RNA_def_function(srna, "calc_loop_triangles", "rna_Mesh_calc_looptri");
+	RNA_def_function_ui_description(func, "Calculate loop triangle tessellation (supports editmode too)");
 
 	func = RNA_def_function(srna, "calc_smooth_groups", "rna_Mesh_calc_smooth_groups");
 	RNA_def_function_ui_description(func, "Calculate smooth groups from sharp edges");

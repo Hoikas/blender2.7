@@ -36,6 +36,7 @@ struct MEdge;
 struct MFace;
 struct MLoop;
 struct MLoopCol;
+struct MLoopTri;
 struct MLoopUV;
 struct MPoly;
 struct MTexPoly;
@@ -43,6 +44,22 @@ struct MVert;
 struct Material;
 struct Mesh;
 struct Multires;
+
+/**
+ * \warning Typical access is done via #BKE_mesh_runtime_looptri_ensure, #BKE_mesh_runtime_looptri_len.
+ */
+struct MLoopTri_Store {
+	/* WARNING! swapping between array (ready-to-be-used data) and array_wip (where data is actually computed)
+	 *          shall always be protected by same lock as one used for looptris computing. */
+	struct MLoopTri *array, *array_wip;
+	int len;
+	int len_alloc;
+};
+
+/* not saved in file! */
+typedef struct MeshRuntime {
+	struct MLoopTri_Store looptris;
+} MeshRuntime;
 
 typedef struct Mesh {
 	ID id;
@@ -119,6 +136,8 @@ typedef struct Mesh {
 	short totcol;
 
 	struct Multires *mr DNA_DEPRECATED; /* deprecated multiresolution modeling data, only keep for loading old files */
+
+	MeshRuntime runtime;
 } Mesh;
 
 /* deprecated by MTFace, only here for file reading */

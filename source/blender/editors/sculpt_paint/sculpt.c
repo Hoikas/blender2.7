@@ -5326,6 +5326,7 @@ void sculpt_dynamic_topology_disable_ex(
 		                CD_DUPLICATE, unode->bm_enter_totpoly);
 
 		BKE_mesh_update_customdata_pointers(me, false);
+		BKE_mesh_runtime_clear_geometry(me);
 	}
 	else {
 		BKE_sculptsession_bm_to_me(ob, true);

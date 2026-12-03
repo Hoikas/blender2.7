@@ -21,6 +21,7 @@
 __all__ = (
     "mesh_linked_uv_islands",
     "mesh_linked_tessfaces",
+    "mesh_linked_triangles",
     "edge_face_count_dict",
     "edge_face_count",
     "edge_loops_from_tessfaces",
@@ -144,6 +145,62 @@ def mesh_linked_tessfaces(mesh):
     # return all face groups that are not null
     # this is all the faces that are connected in their own lists.
     return [fg for fg in face_groups if fg]
+
+
+def mesh_linked_triangles(mesh):
+    """
+    Splits the mesh into connected triangles, use this for separating cubes from
+    other mesh elements within 1 mesh datablock.
+
+    :arg mesh: the mesh used to group with.
+    :type mesh: :class:`bpy.types.Mesh`
+    :return: lists of lists containing triangles.
+    :rtype: list
+    """
+
+    # Build vert face connectivity
+    vert_tris = [[] for i in range(len(mesh.vertices))]
+    for t in mesh.loop_triangles:
+        for v in t.vertices:
+            vert_tris[v].append(t)
+
+    # sort triangles into connectivity groups
+    tri_groups = [[t] for t in mesh.loop_triangles]
+    # map old, new tri location
+    tri_mapping = list(range(len(mesh.loop_triangles)))
+
+    # Now clump triangles iteratively
+    ok = True
+    while ok:
+        ok = False
+
+        for i, t in enumerate(mesh.loop_triangles):
+            mapped_index = tri_mapping[t.index]
+            mapped_group = tri_groups[mapped_index]
+
+            for v in t.vertices:
+                for nxt_t in vert_tris[v]:
+                    if nxt_t != t:
+                        nxt_mapped_index = tri_mapping[nxt_t.index]
+
+                        # We are not a part of the same group
+                        if mapped_index != nxt_mapped_index:
+                            ok = True
+
+                            # Assign mapping to this group so they
+                            # all map to this group
+                            for grp_t in tri_groups[nxt_mapped_index]:
+                                tri_mapping[grp_t.index] = mapped_index
+
+                            # Move triangles into this group
+                            mapped_group.extend(tri_groups[nxt_mapped_index])
+
+                            # remove reference to the list
+                            tri_groups[nxt_mapped_index] = None
+
+    # return all tri groups that are not null
+    # this is all the triangles that are connected in their own lists.
+    return [tg for tg in tri_groups if tg]
 
 
 def edge_face_count_dict(mesh):

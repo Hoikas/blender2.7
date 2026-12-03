@@ -4668,6 +4668,7 @@ static void direct_link_mesh(FileData *fd, Mesh *mesh)
 
 	mesh->bb = NULL;
 	mesh->edit_btmesh = NULL;
+	BKE_mesh_runtime_reset(mesh);
 
 	/* happens with old files */
 	if (mesh->mselect == NULL) {

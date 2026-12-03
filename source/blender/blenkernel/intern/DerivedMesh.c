@@ -849,6 +849,8 @@ void DM_to_mesh(DerivedMesh *dm, Mesh *me, Object *ob, CustomDataMask mask, bool
 		}
 		dm->release(dm);
 	}
+
+	BKE_mesh_runtime_clear_geometry(me);
 }
 
 void DM_to_meshkey(DerivedMesh *dm, Mesh *me, KeyBlock *kb)
