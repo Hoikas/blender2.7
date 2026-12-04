@@ -312,7 +312,7 @@ static bool rna_id_write_error(PointerRNA *ptr, PyObject *key)
 		if (!ELEM(idcode, ID_WM, ID_SCR)) { /* may need more added here */
 			const char *idtype = BKE_idcode_to_name(idcode);
 			const char *pyname;
-			if (key && PyUnicode_Check(key)) pyname = _PyUnicode_AsString(key);
+			if (key && PyUnicode_Check(key)) pyname = PyUnicode_AsUTF8(key);
 			else                             pyname = "<UNKNOWN>";
 
 			/* make a nice string error */
@@ -1057,7 +1057,7 @@ static PyObject *pyrna_func_repr(BPy_FunctionRNA *self)
 
 static Py_hash_t pyrna_struct_hash(BPy_StructRNA *self)
 {
-	return _Py_HashPointer(self->ptr.data);
+	return Py_HashPointer(self->ptr.data);
 }
 
 /* from python's meth_hash v3.1.2 */
@@ -1067,11 +1067,11 @@ static long pyrna_prop_hash(BPy_PropertyRNA *self)
 	if (self->ptr.data == NULL)
 		x = 0;
 	else {
-		x = _Py_HashPointer(self->ptr.data);
+		x = Py_HashPointer(self->ptr.data);
 		if (x == -1)
 			return -1;
 	}
-	y = _Py_HashPointer((void *)(self->prop));
+	y = Py_HashPointer((void *)(self->prop));
 	if (y == -1)
 		return -1;
 	x ^= y;
@@ -1188,7 +1188,7 @@ static int pyrna_string_to_enum(
         PyObject *item, PointerRNA *ptr, PropertyRNA *prop, int *r_value,
         const char *error_prefix)
 {
-	const char *param = _PyUnicode_AsString(item);
+	const char *param = PyUnicode_AsUTF8(item);
 
 	if (param == NULL) {
 		PyErr_Format(PyExc_TypeError,
@@ -1224,53 +1224,59 @@ BLI_bitmap *pyrna_set_to_enum_bitmap(
         int bitmap_size,
         const char *error_prefix)
 {
-	/* set looping */
-	Py_ssize_t pos = 0;
-	Py_ssize_t hash = 0;
-	PyObject *key;
-
+	BLI_assert(PySet_Check(value));
 	BLI_bitmap *bitmap = BLI_BITMAP_NEW(bitmap_size, __func__);
 
-	while (_PySet_NextEntry(value, &pos, &key, &hash)) {
-		const char *param = _PyUnicode_AsString(key);
-		if (param == NULL) {
-			PyErr_Format(PyExc_TypeError,
-			             "%.200s expected a string, not %.200s",
-			             error_prefix, Py_TYPE(key)->tp_name);
-			goto error;
-		}
+	if (PySet_GET_SIZE(value) > 0) {
+		/* Set looping. */
+		PyObject *it = PyObject_GetIter(value);
+		PyObject *key;
+		while ((key = PyIter_Next(it))) {
+			/* Borrow from the set. */
+			Py_DECREF(key);
 
-		int ret;
-		if (pyrna_enum_value_from_id(items, param, &ret, error_prefix) == -1) {
-			goto error;
-		}
+			const char *param = PyUnicode_AsUTF8(key);
+			if (param == NULL) {
+				PyErr_Format(PyExc_TypeError,
+				             "%.200s expected a string, not %.200s",
+				             error_prefix, Py_TYPE(key)->tp_name);
+				break;
+			}
 
-		int index = ret;
+			int ret;
+			if (pyrna_enum_value_from_id(items, param, &ret, error_prefix) == -1) {
+				break;
+			}
 
-		if (type_convert_sign) {
-			if (type_size == 2) {
-				union { signed short as_signed; unsigned short as_unsigned; } ret_convert;
-				ret_convert.as_signed = (signed short)ret;
-				index = (int)ret_convert.as_unsigned;
+			int index = ret;
+
+			if (type_convert_sign) {
+				if (type_size == 2) {
+					union { signed short as_signed; unsigned short as_unsigned; } ret_convert;
+					ret_convert.as_signed = (signed short)ret;
+					index = (int)ret_convert.as_unsigned;
+				}
+				else if (type_size == 1) {
+					union { signed char as_signed; unsigned char as_unsigned; } ret_convert;
+					ret_convert.as_signed = (signed char)ret;
+					index = (int)ret_convert.as_unsigned;
+				}
+				else {
+					BLI_assert(0);
+				}
 			}
-			else if (type_size == 1) {
-				union { signed char as_signed; unsigned char as_unsigned; } ret_convert;
-				ret_convert.as_signed = (signed char)ret;
-				index = (int)ret_convert.as_unsigned;
-			}
-			else {
-				BLI_assert(0);
-			}
+			BLI_assert(index < bitmap_size);
+			BLI_BITMAP_ENABLE(bitmap, index);
 		}
-		BLI_assert(index < bitmap_size);
-		BLI_BITMAP_ENABLE(bitmap, index);
+		Py_DECREF(it);
+
+		if (key != NULL) {
+			MEM_freeN(bitmap);
+			bitmap = NULL;
+		}
 	}
 
 	return bitmap;
-
-error:
-	MEM_freeN(bitmap);
-	return NULL;
 }
 
 /* 'value' _must_ be a set type, error check before calling */
@@ -1278,31 +1284,40 @@ int pyrna_set_to_enum_bitfield(
         const EnumPropertyItem *items, PyObject *value, int *r_value,
         const char *error_prefix)
 {
+	BLI_assert(PySet_Check(value));
 	/* set of enum items, concatenate all values with OR */
-	int ret, flag = 0;
-
-	/* set looping */
-	Py_ssize_t pos = 0;
-	Py_ssize_t hash = 0;
-	PyObject *key;
+	int flag = 0;
 
 	*r_value = 0;
 
-	while (_PySet_NextEntry(value, &pos, &key, &hash)) {
-		const char *param = _PyUnicode_AsString(key);
+	PyObject *key = NULL;
+	if (PySet_GET_SIZE(value) > 0) {
+		/* Set looping. */
+		PyObject *it = PyObject_GetIter(value);
+		while ((key = PyIter_Next(it))) {
+			/* Borrow from the set. */
+			Py_DECREF(key);
 
-		if (param == NULL) {
-			PyErr_Format(PyExc_TypeError,
-			             "%.200s expected a string, not %.200s",
-			             error_prefix, Py_TYPE(key)->tp_name);
+			const char *param = PyUnicode_AsUTF8(key);
+
+			if (param == NULL) {
+				PyErr_Format(PyExc_TypeError,
+				             "%.200s expected a string, not %.200s",
+				             error_prefix, Py_TYPE(key)->tp_name);
+				break;
+			}
+
+			int ret;
+			if (pyrna_enum_value_from_id(items, param, &ret, error_prefix) == -1) {
+				break;
+			}
+
+			flag |= ret;
+		}
+		Py_DECREF(it);
+		if (key != NULL) {
 			return -1;
 		}
-
-		if (pyrna_enum_value_from_id(items, param, &ret, error_prefix) == -1) {
-			return -1;
-		}
-
-		flag |= ret;
 	}
 
 	*r_value = flag;
@@ -1593,7 +1608,7 @@ int pyrna_pydict_to_props(
 		Py_ssize_t pos = 0;
 
 		while (PyDict_Next(kw, &pos, &key, &value)) {
-			arg_name = _PyUnicode_AsString(key);
+			arg_name = PyUnicode_AsUTF8(key);
 			if (RNA_struct_find_property(ptr, arg_name) == NULL) break;
 			arg_name = NULL;
 		}
@@ -1762,10 +1777,10 @@ static int pyrna_py_to_prop(
 						param = PyC_UnicodeAsByte(value, &value_coerce);
 					}
 					else {
-						param = _PyUnicode_AsString(value);
+						param = PyUnicode_AsUTF8(value);
 					}
 #else  /* USE_STRING_COERCE */
-					param = _PyUnicode_AsString(value);
+					param = PyUnicode_AsUTF8(value);
 #endif  /* USE_STRING_COERCE */
 
 					if (param == NULL) {
@@ -2020,7 +2035,7 @@ static int pyrna_py_to_prop(
 					        "Converting a python list to an RNA collection") == -1)
 					{
 						PyObject *msg = PyC_ExceptionBuffer();
-						const char *msg_char = _PyUnicode_AsString(msg);
+						const char *msg_char = PyUnicode_AsUTF8(msg);
 
 						PyErr_Format(PyExc_TypeError,
 						             "%.200s %.200s.%.200s error converting a member of a collection "
@@ -2311,7 +2326,7 @@ static int pyrna_prop_collection_subscript_str_lib_pair_ptr(
 		             err_prefix, RNA_struct_identifier(self->ptr.type));
 		return -1;
 	}
-	else if ((keyname = _PyUnicode_AsString(PyTuple_GET_ITEM(key, 0))) == NULL) {
+	else if ((keyname = PyUnicode_AsUTF8(PyTuple_GET_ITEM(key, 0))) == NULL) {
 		PyErr_Format(PyExc_KeyError,
 		             "%s: id must be a string, not %.200s",
 		             err_prefix, Py_TYPE(PyTuple_GET_ITEM(key, 0))->tp_name);
@@ -2327,7 +2342,7 @@ static int pyrna_prop_collection_subscript_str_lib_pair_ptr(
 		}
 		else if (PyUnicode_Check(keylib)) {
 			Main *bmain = self->ptr.data;
-			const char *keylib_str = _PyUnicode_AsString(keylib);
+			const char *keylib_str = PyUnicode_AsUTF8(keylib);
 			lib = BLI_findstring(&bmain->library, keylib_str, offsetof(Library, name));
 			if (lib == NULL) {
 				if (err_not_found) {
@@ -2518,7 +2533,7 @@ static PyObject *pyrna_prop_collection_subscript(BPy_PropertyRNA *self, PyObject
 	PYRNA_PROP_CHECK_OBJ(self);
 
 	if (PyUnicode_Check(key)) {
-		return pyrna_prop_collection_subscript_str(self, _PyUnicode_AsString(key));
+		return pyrna_prop_collection_subscript_str(self, PyUnicode_AsUTF8(key));
 	}
 	else if (PyIndex_Check(key)) {
 		Py_ssize_t i = PyNumber_AsSsize_t(key, PyExc_IndexError);
@@ -2641,7 +2656,7 @@ static int pyrna_prop_collection_ass_subscript(BPy_PropertyRNA *self, PyObject *
 
 #if 0
 	if (PyUnicode_Check(key)) {
-		return pyrna_prop_collection_subscript_str(self, _PyUnicode_AsString(key));
+		return pyrna_prop_collection_subscript_str(self, PyUnicode_AsUTF8(key));
 	}
 	else
 #endif
@@ -2705,7 +2720,7 @@ static PyObject *pyrna_prop_array_subscript(BPy_PropertyArrayRNA *self, PyObject
 
 #if 0
 	if (PyUnicode_Check(key)) {
-		return pyrna_prop_array_subscript_str(self, _PyUnicode_AsString(key));
+		return pyrna_prop_array_subscript_str(self, PyUnicode_AsUTF8(key));
 	}
 	else
 #endif
@@ -3142,7 +3157,7 @@ static int pyrna_prop_collection_contains(BPy_PropertyRNA *self, PyObject *key)
 	else {
 
 		/* key in dict style check */
-		const char *keyname = _PyUnicode_AsString(key);
+		const char *keyname = PyUnicode_AsUTF8(key);
 
 		if (keyname == NULL) {
 			PyErr_SetString(PyExc_TypeError,
@@ -3160,7 +3175,7 @@ static int pyrna_prop_collection_contains(BPy_PropertyRNA *self, PyObject *key)
 static int pyrna_struct_contains(BPy_StructRNA *self, PyObject *value)
 {
 	IDProperty *group;
-	const char *name = _PyUnicode_AsString(value);
+	const char *name = PyUnicode_AsUTF8(value);
 
 	PYRNA_STRUCT_CHECK_INT(self);
 
@@ -3225,7 +3240,7 @@ static PyObject *pyrna_struct_subscript(BPy_StructRNA *self, PyObject *key)
 {
 	/* mostly copied from BPy_IDGroup_Map_GetItem */
 	IDProperty *group, *idprop;
-	const char *name = _PyUnicode_AsString(key);
+	const char *name = PyUnicode_AsUTF8(key);
 
 	PYRNA_STRUCT_CHECK_OBJ(self);
 
@@ -3946,7 +3961,7 @@ static PyObject *pyrna_struct_dir(BPy_StructRNA *self)
 /* ---------------getattr-------------------------------------------- */
 static PyObject *pyrna_struct_getattro(BPy_StructRNA *self, PyObject *pyname)
 {
-	const char *name = _PyUnicode_AsString(pyname);
+	const char *name = PyUnicode_AsUTF8(pyname);
 	PyObject *ret;
 	PropertyRNA *prop;
 	FunctionRNA *func;
@@ -4090,7 +4105,7 @@ static PyObject *pyrna_struct_meta_idprop_getattro(PyObject *cls, PyObject *attr
 	if (ret == NULL) { // || pyrna_is_deferred_prop(ret)
 		StructRNA *srna = srna_from_self(cls, "StructRNA.__getattr__");
 		if (srna) {
-			PropertyRNA *prop = RNA_struct_type_find_property(srna, _PyUnicode_AsString(attr));
+			PropertyRNA *prop = RNA_struct_type_find_property(srna, PyUnicode_AsUTF8(attr));
 			if (prop) {
 				PointerRNA tptr;
 				PyErr_Clear(); /* clear error from tp_getattro */
@@ -4109,7 +4124,7 @@ static int pyrna_struct_meta_idprop_setattro(PyObject *cls, PyObject *attr, PyOb
 {
 	StructRNA *srna = srna_from_self(cls, "StructRNA.__setattr__");
 	const bool is_deferred_prop = (value && pyrna_is_deferred_prop(value));
-	const char *attr_str = _PyUnicode_AsString(attr);
+	const char *attr_str = PyUnicode_AsUTF8(attr);
 
 	if (srna && !pyrna_write_check() && (is_deferred_prop || RNA_struct_type_find_property(srna, attr_str))) {
 		PyErr_Format(PyExc_AttributeError,
@@ -4169,7 +4184,7 @@ static int pyrna_struct_meta_idprop_setattro(PyObject *cls, PyObject *attr, PyOb
 
 static int pyrna_struct_setattro(BPy_StructRNA *self, PyObject *pyname, PyObject *value)
 {
-	const char *name = _PyUnicode_AsString(pyname);
+	const char *name = PyUnicode_AsUTF8(pyname);
 	PropertyRNA *prop = NULL;
 
 	PYRNA_STRUCT_CHECK_INT(self);
@@ -4264,7 +4279,7 @@ static PyObject *pyrna_prop_array_getattro(BPy_PropertyRNA *self, PyObject *pyna
 
 static PyObject *pyrna_prop_collection_getattro(BPy_PropertyRNA *self, PyObject *pyname)
 {
-	const char *name = _PyUnicode_AsString(pyname);
+	const char *name = PyUnicode_AsUTF8(pyname);
 
 	if (name == NULL) {
 		PyErr_SetString(PyExc_AttributeError, "bpy_prop_collection: __getattr__ must be a string");
@@ -4332,7 +4347,7 @@ static PyObject *pyrna_prop_collection_getattro(BPy_PropertyRNA *self, PyObject 
 /* --------------- setattr------------------------------------------- */
 static int pyrna_prop_collection_setattro(BPy_PropertyRNA *self, PyObject *pyname, PyObject *value)
 {
-	const char *name = _PyUnicode_AsString(pyname);
+	const char *name = PyUnicode_AsUTF8(pyname);
 	PropertyRNA *prop;
 	PointerRNA r_ptr;
 
@@ -4728,7 +4743,7 @@ static PyObject *pyrna_prop_collection_get(BPy_PropertyRNA *self, PyObject *args
 		return NULL;
 
 	if (PyUnicode_Check(key_ob)) {
-		const char *key = _PyUnicode_AsString(key_ob);
+		const char *key = PyUnicode_AsUTF8(key_ob);
 
 		if (RNA_property_collection_lookup_string(&self->ptr, self->prop, key, &newptr))
 			return pyrna_struct_CreatePyObject(&newptr);
@@ -4763,7 +4778,7 @@ PyDoc_STRVAR(pyrna_prop_collection_find_doc,
 static PyObject *pyrna_prop_collection_find(BPy_PropertyRNA *self, PyObject *key_ob)
 {
 	Py_ssize_t key_len_ssize_t;
-	const char *key = _PyUnicode_AsStringAndSize(key_ob, &key_len_ssize_t);
+	const char *key = PyUnicode_AsUTF8AndSize(key_ob, &key_len_ssize_t);
 	const int key_len = (int)key_len_ssize_t; /* comare with same type */
 
 	char name[256], *nameptr;
@@ -5474,7 +5489,7 @@ static PyObject *small_dict_get_item_string(PyObject *dict, const char *key_look
 
 	while (PyDict_Next(dict, &pos, &key, &value)) {
 		if (PyUnicode_Check(key)) {
-			if (STREQ(key_lookup, _PyUnicode_AsString(key))) {
+			if (STREQ(key_lookup, PyUnicode_AsUTF8(key))) {
 				return value;
 			}
 		}
@@ -5610,7 +5625,7 @@ static PyObject *pyrna_func_call(BPy_FunctionRNA *self, PyObject *args, PyObject
 #ifdef DEBUG_STRING_FREE
 		if (item) {
 			if (PyUnicode_Check(item)) {
-				PyList_APPEND(string_free_ls, PyUnicode_FromString(_PyUnicode_AsString(item)));
+				PyList_APPEND(string_free_ls, PyUnicode_FromString(PyUnicode_AsUTF8(item)));
 			}
 		}
 #endif
@@ -5661,7 +5676,7 @@ static PyObject *pyrna_func_call(BPy_FunctionRNA *self, PyObject *args, PyObject
 
 		while (PyDict_Next(kw, &pos, &key, &value)) {
 
-			arg_name = _PyUnicode_AsString(key);
+			arg_name = PyUnicode_AsUTF8(key);
 			found = false;
 
 			if (arg_name == NULL) { /* unlikely the argname is not a string but ignore if it is*/
@@ -5813,7 +5828,7 @@ PyTypeObject pyrna_struct_meta_idprop_Type = {
 	0,                          /* tp_itemsize */
 	/* methods */
 	NULL,                       /* tp_dealloc */
-	NULL,                       /* printfunc tp_print; */
+	(printfunc)NULL,            /* printfunc tp_print; */
 	NULL,                       /* getattrfunc tp_getattr; */
 	NULL,                       /* setattrfunc tp_setattr; */
 	NULL,                       /* tp_compare */ /* deprecated in python 3.0! */
@@ -5895,7 +5910,7 @@ PyTypeObject pyrna_struct_Type = {
 	0,                          /* tp_itemsize */
 	/* methods */
 	(destructor) pyrna_struct_dealloc, /* tp_dealloc */
-	NULL,                       /* printfunc tp_print; */
+	(printfunc)NULL,            /* printfunc tp_print; */
 	NULL,                       /* getattrfunc tp_getattr; */
 	NULL,                       /* setattrfunc tp_setattr; */
 	NULL,                       /* tp_compare */ /* DEPRECATED in python 3.0! */
@@ -5919,7 +5934,7 @@ PyTypeObject pyrna_struct_Type = {
 	NULL,                       /* PyBufferProcs *tp_as_buffer; */
 
 	/*** Flags to define presence of optional/expanded features ***/
-	Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC, /* long tp_flags; */
+	Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE, /* long tp_flags; */
 
 	NULL,                       /*  char *tp_doc;  Documentation string */
 	/*** Assigned meaning in release 2.0 ***/
@@ -5984,7 +5999,7 @@ PyTypeObject pyrna_prop_Type = {
 	0,                          /* tp_itemsize */
 	/* methods */
 	(destructor) pyrna_prop_dealloc, /* tp_dealloc */
-	NULL,                       /* printfunc tp_print; */
+	(printfunc)NULL,            /* printfunc tp_print; */
 	NULL,                       /* getattrfunc tp_getattr; */
 	NULL,                       /* setattrfunc tp_setattr; */
 	NULL,                       /* tp_compare */ /* DEPRECATED in python 3.0! */
@@ -6068,7 +6083,7 @@ PyTypeObject pyrna_prop_array_Type = {
 	0,                          /* tp_itemsize */
 	/* methods */
 	(destructor)pyrna_prop_array_dealloc, /* tp_dealloc */
-	NULL,                       /* printfunc tp_print; */
+	(printfunc)NULL,            /* printfunc tp_print; */
 	NULL,                       /* getattrfunc tp_getattr; */
 	NULL,                       /* setattrfunc tp_setattr; */
 	NULL,                       /* tp_compare */ /* DEPRECATED in python 3.0! */
@@ -6151,7 +6166,7 @@ PyTypeObject pyrna_prop_collection_Type = {
 	0,                          /* tp_itemsize */
 	/* methods */
 	(destructor)pyrna_prop_dealloc, /* tp_dealloc */
-	NULL,                       /* printfunc tp_print; */
+	(printfunc)NULL,            /* printfunc tp_print; */
 	NULL,                       /* getattrfunc tp_getattr; */
 	NULL,                       /* setattrfunc tp_setattr; */
 	NULL,                       /* tp_compare */ /* DEPRECATED in python 3.0! */
@@ -6236,7 +6251,7 @@ static PyTypeObject pyrna_prop_collection_idprop_Type = {
 	0,                          /* tp_itemsize */
 	/* methods */
 	(destructor)pyrna_prop_dealloc, /* tp_dealloc */
-	NULL,                       /* printfunc tp_print; */
+	(printfunc)NULL,            /* printfunc tp_print; */
 	NULL,                       /* getattrfunc tp_getattr; */
 	NULL,                       /* setattrfunc tp_setattr; */
 	NULL,                       /* tp_compare */ /* DEPRECATED in python 3.0! */
@@ -6321,7 +6336,7 @@ PyTypeObject pyrna_func_Type = {
 	0,                          /* tp_itemsize */
 	/* methods */
 	NULL,                       /* tp_dealloc */
-	NULL,                       /* printfunc tp_print; */
+	(printfunc)NULL,            /* printfunc tp_print; */
 	NULL,                       /* getattrfunc tp_getattr; */
 	NULL,                       /* setattrfunc tp_setattr; */
 	NULL,                       /* tp_compare */ /* DEPRECATED in python 3.0! */
@@ -6417,7 +6432,7 @@ static PyTypeObject pyrna_prop_collection_iter_Type = {
 	0,                          /* tp_itemsize */
 	/* methods */
 	(destructor)pyrna_prop_collection_iter_dealloc, /* tp_dealloc */
-	NULL,                       /* printfunc tp_print; */
+	(printfunc)NULL,            /* printfunc tp_print; */
 	NULL,                       /* getattrfunc tp_getattr; */
 	NULL,                       /* setattrfunc tp_setattr; */
 	NULL,                       /* tp_compare */ /* DEPRECATED in python 3.0! */
@@ -7059,7 +7074,7 @@ static PyObject *pyrna_basetype_getattro(BPy_BaseTypeRNA *self, PyObject *pyname
 {
 	PointerRNA newptr;
 	PyObject *ret;
-	const char *name = _PyUnicode_AsString(pyname);
+	const char *name = PyUnicode_AsUTF8(pyname);
 
 	if (name == NULL) {
 		PyErr_SetString(PyExc_AttributeError, "bpy.types: __getattr__ must be a string");
@@ -7070,14 +7085,14 @@ static PyObject *pyrna_basetype_getattro(BPy_BaseTypeRNA *self, PyObject *pyname
 		if (ret == NULL) {
 			PyErr_Format(PyExc_RuntimeError,
 			             "bpy.types.%.200s subtype could not be generated, this is a bug!",
-			             _PyUnicode_AsString(pyname));
+			             PyUnicode_AsUTF8(pyname));
 		}
 	}
 	else {
 #if 0
 		PyErr_Format(PyExc_AttributeError,
 		             "bpy.types.%.200s RNA_Struct does not exist",
-		             _PyUnicode_AsString(pyname));
+		             PyUnicode_AsUTF8(pyname));
 		return NULL;
 #endif
 		/* The error raised here will be displayed */
@@ -7279,11 +7294,11 @@ static int deferred_register_prop(StructRNA *srna, PyObject *key, PyObject *item
 		if (PyArg_ParseTuple(item, "OO!", &py_func, &PyDict_Type, &py_kw)) {
 			PyObject *args_fake;
 
-			if (*_PyUnicode_AsString(key) == '_') {
+			if (*PyUnicode_AsUTF8(key) == '_') {
 				PyErr_Format(PyExc_ValueError,
 				             "bpy_struct \"%.200s\" registration error: "
 				             "%.200s could not register because the property starts with an '_'\n",
-				             RNA_struct_identifier(srna), _PyUnicode_AsString(key));
+				             RNA_struct_identifier(srna), PyUnicode_AsUTF8(key));
 				return -1;
 			}
 			py_srna_cobject = PyCapsule_New(srna, NULL, NULL);
@@ -7326,7 +7341,7 @@ static int deferred_register_prop(StructRNA *srna, PyObject *key, PyObject *item
 				PyErr_Format(PyExc_ValueError,
 				             "bpy_struct \"%.200s\" registration error: "
 				             "%.200s could not register\n",
-				             RNA_struct_identifier(srna), _PyUnicode_AsString(key));
+				             RNA_struct_identifier(srna), PyUnicode_AsUTF8(key));
 				return -1;
 			}
 		}
@@ -7510,13 +7525,15 @@ static int bpy_class_validate_recursive(PointerRNA *dummyptr, StructRNA *srna, v
 			PyErr_Clear();
 		}
 		else {
-			Py_DECREF(item); /* no need to keep a ref, the class owns it (technically we should keep a ref but...) */
+			/* Store original so we can decrement it's reference before returning. */
+			PyObject *item_orig = item;
 			if (is_staticmethod) {
 				if (PyMethod_Check(item) == 0) {
 					PyErr_Format(PyExc_TypeError,
 					             "expected %.200s, %.200s class \"%.200s\" "
 					             "attribute to be a static/class method, not a %.200s",
 					             class_type, py_class_name, RNA_function_identifier(func), Py_TYPE(item)->tp_name);
+					Py_DECREF(item_orig);
 					return -1;
 				}
 				item = ((PyMethodObject *)item)->im_func;
@@ -7527,6 +7544,7 @@ static int bpy_class_validate_recursive(PointerRNA *dummyptr, StructRNA *srna, v
 					             "expected %.200s, %.200s class \"%.200s\" "
 					             "attribute to be a function, not a %.200s",
 					             class_type, py_class_name, RNA_function_identifier(func), Py_TYPE(item)->tp_name);
+					Py_DECREF(item_orig);
 					return -1;
 				}
 			}
@@ -7558,9 +7576,11 @@ static int bpy_class_validate_recursive(PointerRNA *dummyptr, StructRNA *srna, v
 						             class_type, py_class_name, RNA_function_identifier(func),
 						             func_arg_count, arg_count);
 					}
+					Py_DECREF(item_orig);
 					return -1;
 				}
 			}
+			Py_DECREF(item_orig);
 		}
 	}
 

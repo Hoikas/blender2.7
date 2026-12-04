@@ -635,7 +635,7 @@ static int Euler_order_set(EulerObject *self, PyObject *value, void *UNUSED(clos
 	if (BaseMath_Prepare_ForWrite(self) == -1)
 		return -1;
 
-	if (((order_str = _PyUnicode_AsString(value)) == NULL) ||
+	if (((order_str = PyUnicode_AsUTF8(value)) == NULL) ||
 	    ((order = euler_order_from_string(order_str, "euler.order")) == -1))
 	{
 		return -1;
@@ -698,7 +698,7 @@ PyTypeObject euler_Type = {
 	sizeof(EulerObject),            /* tp_basicsize */
 	0,                              /* tp_itemsize */
 	(destructor)BaseMathObject_dealloc,     /* tp_dealloc */
-	NULL,                           /* tp_print */
+	(printfunc)NULL,                /* tp_print */
 	NULL,                           /* tp_getattr */
 	NULL,                           /* tp_setattr */
 	NULL,                           /* tp_compare */

@@ -153,8 +153,7 @@ static PyTypeObject BPyPersistent_Type = {
 	0,                                          /* tp_getattro */
 	0,                                          /* tp_setattro */
 	0,                                          /* tp_as_buffer */
-	Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
-	Py_TPFLAGS_BASETYPE,                        /* tp_flags */
+	Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,   /* tp_flags */
 	0,                                          /* tp_doc */
 	0,                                          /* tp_traverse */
 	0,                                          /* tp_clear */
@@ -223,7 +222,7 @@ PyObject *BPY_app_handlers_struct(void)
 	/* prevent user from creating new instances */
 	BlenderAppCbType.tp_init = NULL;
 	BlenderAppCbType.tp_new = NULL;
-	BlenderAppCbType.tp_hash = (hashfunc)_Py_HashPointer; /* without this we can't do set(sys.modules) [#29635] */
+	BlenderAppCbType.tp_hash = (hashfunc)Py_HashPointer; /* without this we can't do set(sys.modules) [#29635] */
 
 	/* assign the C callbacks */
 	if (ret) {

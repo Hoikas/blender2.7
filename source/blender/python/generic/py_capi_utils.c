@@ -25,6 +25,9 @@
  * BLI_string_utf8() for unicode conversion.
  */
 
+/* Future-proof, See https://docs.python.org/3/c-api/arg.html#strings-and-buffers */
+#define PY_SSIZE_T_CLEAN
+
 #include <Python.h>
 #include <frameobject.h>
 
@@ -43,6 +46,10 @@
 
 #ifdef _WIN32
 #include "BLI_math_base.h"  /* isfinite() */
+#endif
+
+#if PY_VERSION_HEX <= 0x030a0000
+#define PyFrame_GetCode(x)	((x)->f_code)
 #endif
 
 /* array utility function */
@@ -275,7 +282,7 @@ void PyC_ObSpitStr(char *result, size_t result_len, PyObject *var)
 		        (int)var->ob_refcnt,
 		        (void *)var,
 		        type ? type->tp_name : null_str,
-		        var_str ? _PyUnicode_AsString(var_str) : "<error>");
+		        var_str ? PyUnicode_AsUTF8(var_str) : "<error>");
 		if (var_str != NULL) {
 			Py_DECREF(var_str);
 		}
@@ -318,17 +325,21 @@ void PyC_StackSpit(void)
 void PyC_FileAndNum(const char **filename, int *lineno)
 {
 	PyFrameObject *frame;
+	PyCodeObject *code;
 
 	if (filename) *filename = NULL;
 	if (lineno)   *lineno = -1;
 
-	if (!(frame = PyThreadState_GET()->frame)) {
+	if (!(frame = PyEval_GetFrame())) {
+		return;
+	}
+	if (!(code = PyFrame_GetCode(frame))) {
 		return;
 	}
 
 	/* when executing a script */
 	if (filename) {
-		*filename = _PyUnicode_AsString(frame->f_code->co_filename);
+		*filename = PyUnicode_AsUTF8(code->co_filename);
 	}
 
 	/* when executing a module */
@@ -341,7 +352,7 @@ void PyC_FileAndNum(const char **filename, int *lineno)
 			if (mod) {
 				PyObject *mod_file = PyModule_GetFilenameObject(mod);
 				if (mod_file) {
-					*filename = _PyUnicode_AsString(mod_name);
+					*filename = PyUnicode_AsUTF8(mod_name);
 					Py_DECREF(mod_file);
 				}
 				else {
@@ -351,7 +362,7 @@ void PyC_FileAndNum(const char **filename, int *lineno)
 
 			/* unlikely, fallback */
 			if (*filename == NULL) {
-				*filename = _PyUnicode_AsString(mod_name);
+				*filename = PyUnicode_AsUTF8(mod_name);
 			}
 		}
 	}
@@ -464,9 +475,9 @@ void PyC_Err_PrintWithFunc(PyObject *py_func)
 
 	/* use py style error */
 	fprintf(stderr, "File \"%s\", line %d, in %s\n",
-	        _PyUnicode_AsString(f_code->co_filename),
+	        PyUnicode_AsUTF8(f_code->co_filename),
 	        f_code->co_firstlineno,
-	        _PyUnicode_AsString(((PyFunctionObject *)py_func)->func_name)
+	        PyUnicode_AsUTF8(((PyFunctionObject *)py_func)->func_name)
 	        );
 }
 
@@ -609,7 +620,7 @@ const char *PyC_UnicodeAsByteAndSize(PyObject *py_str, Py_ssize_t *size, PyObjec
 {
 	const char *result;
 
-	result = _PyUnicode_AsStringAndSize(py_str, size);
+	result = PyUnicode_AsUTF8AndSize(py_str, size);
 
 	if (result) {
 		/* 99% of the time this is enough but we better support non unicode
@@ -638,7 +649,7 @@ const char *PyC_UnicodeAsByte(PyObject *py_str, PyObject **coerce)
 {
 	const char *result;
 
-	result = _PyUnicode_AsString(py_str);
+	result = PyUnicode_AsUTF8(py_str);
 
 	if (result) {
 		/* 99% of the time this is enough but we better support non unicode
@@ -696,9 +707,10 @@ PyObject *PyC_UnicodeFromByte(const char *str)
  ****************************************************************************/
 PyObject *PyC_DefaultNameSpace(const char *filename)
 {
-	PyInterpreterState *interp = PyThreadState_GET()->interp;
+	PyObject *modules = PyImport_GetModuleDict();
+	PyObject *builtins = PyEval_GetBuiltins();
 	PyObject *mod_main = PyModule_New("__main__");
-	PyDict_SetItemString(interp->modules, "__main__", mod_main);
+	PyDict_SetItemString(modules, "__main__", mod_main);
 	Py_DECREF(mod_main); /* sys.modules owns now */
 	PyModule_AddStringConstant(mod_main, "__name__", "__main__");
 	if (filename) {
@@ -706,8 +718,8 @@ PyObject *PyC_DefaultNameSpace(const char *filename)
 		 * note: this wont map to a real file when executing text-blocks and buttons. */
 		PyModule_AddObject(mod_main, "__file__", PyC_UnicodeFromByte(filename));
 	}
-	PyModule_AddObject(mod_main, "__builtins__", interp->builtins);
-	Py_INCREF(interp->builtins); /* AddObject steals a reference */
+	PyModule_AddObject(mod_main, "__builtins__", builtins);
+	Py_INCREF(builtins); /* AddObject steals a reference */
 	return PyModule_GetDict(mod_main);
 }
 
@@ -734,15 +746,15 @@ bool PyC_NameSpace_ImportArray(PyObject *py_dict, const char *imports[])
 /* restore MUST be called after this */
 void PyC_MainModule_Backup(PyObject **main_mod)
 {
-	PyInterpreterState *interp = PyThreadState_GET()->interp;
-	*main_mod = PyDict_GetItemString(interp->modules, "__main__");
+	PyObject *modules = PyImport_GetModuleDict();
+	*main_mod = PyDict_GetItemString(modules, "__main__");
 	Py_XINCREF(*main_mod); /* don't free */
 }
 
 void PyC_MainModule_Restore(PyObject *main_mod)
 {
-	PyInterpreterState *interp = PyThreadState_GET()->interp;
-	PyDict_SetItemString(interp->modules, "__main__", main_mod);
+	PyObject *modules = PyImport_GetModuleDict();
+	PyDict_SetItemString(modules, "__main__", main_mod);
 	Py_XDECREF(main_mod);
 }
 
@@ -810,7 +822,7 @@ void PyC_RunQuicky(const char *filepath, int n, ...)
 
 		va_list vargs;
 
-		int *sizes = PyMem_MALLOC(sizeof(int) * (n / 2));
+		Py_ssize_t *sizes = PyMem_MALLOC(sizeof(*sizes) * (n / 2));
 		int i;
 
 		PyObject *py_dict = PyC_DefaultNameSpace(filepath);
@@ -1034,11 +1046,6 @@ int PyC_FlagSet_ToBitfield(PyC_FlagSet *items, PyObject *value, int *r_value, co
 	/* set of enum items, concatenate all values with OR */
 	int ret, flag = 0;
 
-	/* set looping */
-	Py_ssize_t pos = 0;
-	Py_ssize_t hash = 0;
-	PyObject *key;
-
 	if (!PySet_Check(value)) {
 		PyErr_Format(PyExc_TypeError,
 		             "%.200s expected a set, not %.200s",
@@ -1048,21 +1055,32 @@ int PyC_FlagSet_ToBitfield(PyC_FlagSet *items, PyObject *value, int *r_value, co
 
 	*r_value = 0;
 
-	while (_PySet_NextEntry(value, &pos, &key, &hash)) {
-		const char *param = _PyUnicode_AsString(key);
+	if (PySet_GET_SIZE(value) > 0) {
+		PyObject *it = PyObject_GetIter(value);
+		PyObject *key;
+		while ((key = PyIter_Next(it))) {
+			/* Borrow from the set. */
+			Py_DECREF(key);
 
-		if (param == NULL) {
-			PyErr_Format(PyExc_TypeError,
-			             "%.200s set must contain strings, not %.200s",
-			             error_prefix, Py_TYPE(key)->tp_name);
-			return -1;
+			const char *param = PyUnicode_AsUTF8(key);
+			if (param == NULL) {
+				PyErr_Format(PyExc_TypeError,
+							 "%.200s set must contain strings, not %.200s",
+							 error_prefix, Py_TYPE(key)->tp_name);
+				break;
+			}
+
+			if (PyC_FlagSet_ValueFromID(items, param, &ret, error_prefix) < 0) {
+				break;
+			}
+
+			flag |= ret;
 		}
 
-		if (PyC_FlagSet_ValueFromID(items, param, &ret, error_prefix) < 0) {
+		Py_DECREF(it);
+		if (key != NULL) {
 			return -1;
 		}
-
-		flag |= ret;
 	}
 
 	*r_value = flag;
@@ -1211,7 +1229,7 @@ bool PyC_RunString_AsString(const char *imports[], const char *expr, const char 
 		const char *val;
 		Py_ssize_t val_len;
 
-		val = _PyUnicode_AsStringAndSize(retval, &val_len);
+		val = PyUnicode_AsUTF8AndSize(retval, &val_len);
 		if (val == NULL && PyErr_Occurred()) {
 			ok = false;
 		}
@@ -1250,7 +1268,7 @@ bool PyC_RunString_AsString(const char *imports[], const char *expr, const char 
  */
 int PyC_Long_AsBool(PyObject *value)
 {
-	int test = _PyLong_AsInt(value);
+	int test = PyLong_AsInt(value);
 	if (UNLIKELY((uint)test > 1)) {
 		PyErr_SetString(PyExc_TypeError,
 		                "Python number not a bool (0/1)");
@@ -1261,7 +1279,7 @@ int PyC_Long_AsBool(PyObject *value)
 
 int8_t PyC_Long_AsI8(PyObject *value)
 {
-	int test = _PyLong_AsInt(value);
+	int test = PyLong_AsInt(value);
 	if (UNLIKELY(test < INT8_MIN || test > INT8_MAX)) {
 		PyErr_SetString(PyExc_OverflowError,
 		                "Python int too large to convert to C int8");
@@ -1272,7 +1290,7 @@ int8_t PyC_Long_AsI8(PyObject *value)
 
 int16_t PyC_Long_AsI16(PyObject *value)
 {
-	int test = _PyLong_AsInt(value);
+	int test = PyLong_AsInt(value);
 	if (UNLIKELY(test < INT16_MIN || test > INT16_MAX)) {
 		PyErr_SetString(PyExc_OverflowError,
 		                "Python int too large to convert to C int16");

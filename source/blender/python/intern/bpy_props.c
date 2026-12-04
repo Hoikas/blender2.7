@@ -22,6 +22,8 @@
  * existing blender types.
  */
 
+/* Future-proof, See https://docs.python.org/3/c-api/arg.html#strings-and-buffers */
+#define PY_SSIZE_T_CLEAN
 
 #include <Python.h>
 
@@ -1042,7 +1044,7 @@ static void bpy_prop_string_get_cb(struct PointerRNA *ptr, struct PropertyRNA *p
 	}
 	else {
 		Py_ssize_t length;
-		const char *buffer = _PyUnicode_AsStringAndSize(ret, &length);
+		const char *buffer = PyUnicode_AsUTF8AndSize(ret, &length);
 		memcpy(value, buffer, length + 1);
 		Py_DECREF(ret);
 	}
@@ -1102,7 +1104,7 @@ static int bpy_prop_string_length_cb(struct PointerRNA *ptr, struct PropertyRNA 
 	}
 	else {
 		Py_ssize_t length_ssize_t = 0;
-		_PyUnicode_AsStringAndSize(ret, &length_ssize_t);
+		PyUnicode_AsUTF8AndSize(ret, &length_ssize_t);
 		length = length_ssize_t;
 		Py_DECREF(ret);
 	}
@@ -1360,7 +1362,7 @@ static const EnumPropertyItem *enum_items_from_py(PyObject *seq_fast, PyObject *
 	}
 	else {
 		if (def) {
-			def_cmp = _PyUnicode_AsString(def);
+			def_cmp = PyUnicode_AsUTF8(def);
 			if (def_cmp == NULL) {
 				PyErr_Format(PyExc_TypeError,
 				             "EnumProperty(...): default option must be a 'str' "
@@ -1389,13 +1391,13 @@ static const EnumPropertyItem *enum_items_from_py(PyObject *seq_fast, PyObject *
 		if ((PyTuple_CheckExact(item)) &&
 		    (item_size = PyTuple_GET_SIZE(item)) &&
 		    (item_size >= 3 && item_size <= 5) &&
-		    (tmp.identifier =  _PyUnicode_AsStringAndSize(PyTuple_GET_ITEM(item, 0), &id_str_size)) &&
-		    (tmp.name =        _PyUnicode_AsStringAndSize(PyTuple_GET_ITEM(item, 1), &name_str_size)) &&
-		    (tmp.description = _PyUnicode_AsStringAndSize(PyTuple_GET_ITEM(item, 2), &desc_str_size)) &&
+		    (tmp.identifier =  PyUnicode_AsUTF8AndSize(PyTuple_GET_ITEM(item, 0), &id_str_size)) &&
+		    (tmp.name =        PyUnicode_AsUTF8AndSize(PyTuple_GET_ITEM(item, 1), &name_str_size)) &&
+		    (tmp.description = PyUnicode_AsUTF8AndSize(PyTuple_GET_ITEM(item, 2), &desc_str_size)) &&
 		    /* TODO, number isn't ensured to be unique from the script author */
 		    (item_size != 4 || py_long_as_int(PyTuple_GET_ITEM(item, 3), &tmp.value) != -1) &&
 		    (item_size != 5 || ((py_long_as_int(PyTuple_GET_ITEM(item, 3), &tmp.icon) != -1 ||
-		                         (tmp_icon = _PyUnicode_AsString(PyTuple_GET_ITEM(item, 3)))) &&
+		                         (tmp_icon = PyUnicode_AsUTF8(PyTuple_GET_ITEM(item, 3)))) &&
 		                        py_long_as_int(PyTuple_GET_ITEM(item, 4), &tmp.value) != -1)))
 		{
 			if (is_enum_flag) {
@@ -2001,7 +2003,7 @@ static PyObject *BPy_BoolProperty(PyObject *self, PyObject *args, PyObject *kw)
 
 	if (srna) {
 		const char *id = NULL, *name = NULL, *description = "";
-		int id_len;
+		Py_ssize_t id_len;
 		bool def = false;
 		PropertyRNA *prop;
 		PyObject *pyopts = NULL;
@@ -2094,7 +2096,7 @@ static PyObject *BPy_BoolVectorProperty(PyObject *self, PyObject *args, PyObject
 
 	if (srna) {
 		const char *id = NULL, *name = NULL, *description = "";
-		int id_len;
+		Py_ssize_t id_len;
 		bool def[PYRNA_STACK_ARRAY] = {0};
 		int size = 3;
 		PropertyRNA *prop;
@@ -2210,7 +2212,7 @@ static PyObject *BPy_IntProperty(PyObject *self, PyObject *args, PyObject *kw)
 
 	if (srna) {
 		const char *id = NULL, *name = NULL, *description = "";
-		int id_len;
+		Py_ssize_t id_len;
 		int min = INT_MIN, max = INT_MAX, soft_min = INT_MIN, soft_max = INT_MAX, step = 1, def = 0;
 		PropertyRNA *prop;
 		PyObject *pyopts = NULL;
@@ -2318,7 +2320,7 @@ static PyObject *BPy_IntVectorProperty(PyObject *self, PyObject *args, PyObject 
 
 	if (srna) {
 		const char *id = NULL, *name = NULL, *description = "";
-		int id_len;
+		Py_ssize_t id_len;
 		int min = INT_MIN, max = INT_MAX, soft_min = INT_MIN, soft_max = INT_MAX, step = 1;
 		int def[PYRNA_STACK_ARRAY] = {0};
 		int size = 3;
@@ -2442,7 +2444,7 @@ static PyObject *BPy_FloatProperty(PyObject *self, PyObject *args, PyObject *kw)
 
 	if (srna) {
 		const char *id = NULL, *name = NULL, *description = "";
-		int id_len;
+		Py_ssize_t id_len;
 		float min = -FLT_MAX, max = FLT_MAX, soft_min = -FLT_MAX, soft_max = FLT_MAX, step = 3, def = 0.0f;
 		int precision = 2;
 		PropertyRNA *prop;
@@ -2563,7 +2565,7 @@ static PyObject *BPy_FloatVectorProperty(PyObject *self, PyObject *args, PyObjec
 
 	if (srna) {
 		const char *id = NULL, *name = NULL, *description = "";
-		int id_len;
+		Py_ssize_t id_len;
 		float min = -FLT_MAX, max = FLT_MAX, soft_min = -FLT_MAX, soft_max = FLT_MAX, step = 3;
 		float def[PYRNA_STACK_ARRAY] = {0.0f};
 		int precision = 2, size = 3;
@@ -2682,7 +2684,7 @@ static PyObject *BPy_StringProperty(PyObject *self, PyObject *args, PyObject *kw
 
 	if (srna) {
 		const char *id = NULL, *name = NULL, *description = "", *def = "";
-		int id_len;
+		Py_ssize_t id_len;
 		int maxlen = 0;
 		PropertyRNA *prop;
 		PyObject *pyopts = NULL;
@@ -2803,7 +2805,7 @@ static PyObject *BPy_EnumProperty(PyObject *self, PyObject *args, PyObject *kw)
 	if (srna) {
 		const char *id = NULL, *name = NULL, *description = "";
 		PyObject *def = NULL;
-		int id_len;
+		Py_ssize_t id_len;
 		int defvalue = 0;
 		PyObject *items, *items_fast;
 		const EnumPropertyItem *eitems;
@@ -2918,7 +2920,7 @@ StructRNA *pointer_type_from_py(PyObject *value, const char *error_prefix)
 	if (!srna) {
 		if (PyErr_Occurred()) {
 			PyObject *msg = PyC_ExceptionBuffer();
-			const char *msg_char = _PyUnicode_AsString(msg);
+			const char *msg_char = PyUnicode_AsUTF8(msg);
 			PyErr_Format(PyExc_TypeError,
 			             "%.200s expected an RNA type, failed with: %s",
 			             error_prefix, msg_char);
@@ -2962,7 +2964,7 @@ PyObject *BPy_PointerProperty(PyObject *self, PyObject *args, PyObject *kw)
 
 	if (srna) {
 		const char *id = NULL, *name = NULL, *description = "";
-		int id_len;
+		Py_ssize_t id_len;
 		PropertyRNA *prop;
 		StructRNA *ptype;
 		PyObject *type = Py_None;
@@ -3046,7 +3048,7 @@ PyObject *BPy_CollectionProperty(PyObject *self, PyObject *args, PyObject *kw)
 	BPY_PROPDEF_HEAD(CollectionProperty);
 
 	if (srna) {
-		int id_len;
+		Py_ssize_t id_len;
 		const char *id = NULL, *name = NULL, *description = "";
 		PropertyRNA *prop;
 		StructRNA *ptype;

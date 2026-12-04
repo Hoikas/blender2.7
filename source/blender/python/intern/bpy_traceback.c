@@ -35,7 +35,13 @@
 
 static const char *traceback_filepath(PyTracebackObject *tb, PyObject **coerce)
 {
+#if PY_VERSION_HEX >= 0x030b0000
+	PyCodeObject *code = PyFrame_GetCode(tb->tb_frame);
+	*coerce = PyUnicode_EncodeFSDefault(code->co_filename);
+	return PyBytes_AS_STRING(*coerce);
+#else
 	return PyBytes_AS_STRING((*coerce = PyUnicode_EncodeFSDefault(tb->tb_frame->f_code->co_filename)));
+#endif
 }
 
 /* copied from pythonrun.c, 3.4.0 */
@@ -139,7 +145,7 @@ void python_script_error_jump(const char *filepath, int *lineno, int *offset)
 			PyObject *filename_py, *text_py;
 
 			if (parse_syntax_error(value, &message, &filename_py, lineno, offset, &text_py)) {
-				const char *filename = _PyUnicode_AsString(filename_py);
+				const char *filename = PyUnicode_AsUTF8(filename_py);
 				/* python adds a '/', prefix, so check for both */
 				if ((BLI_path_cmp(filename, filepath) == 0) ||
 				    ((filename[0] == '\\' || filename[0] == '/') && BLI_path_cmp(filename + 1, filepath) == 0))

@@ -256,7 +256,7 @@ void BPY_python_start(int argc, const char **argv)
 	 * an error, this is highly annoying, another stumbling block for devs,
 	 * so use a more relaxed error handler and enforce utf-8 since the rest of
 	 * blender is utf-8 too - campbell */
-	Py_SetStandardStreamEncoding("utf-8", "surrogateescape");
+	//Py_SetStandardStreamEncoding("utf-8", "surrogateescape");
 
 	/* Update, Py3.3 resolves attempting to parse non-existing header */
 #if 0
@@ -270,6 +270,7 @@ void BPY_python_start(int argc, const char **argv)
 
 	Py_FrozenFlag = 1;
 
+	/* Initialize Python (also acquires lock). */
 	Py_Initialize();
 
 	// PySys_SetArgv(argc, argv);  /* broken in py3, not a huge deal */
@@ -287,8 +288,6 @@ void BPY_python_start(int argc, const char **argv)
 		Py_DECREF(py_argv);
 	}
 
-	/* Initialize thread support (also acquires lock) */
-	PyEval_InitThreads();
 #else
 	(void)argc;
 	(void)argv;
@@ -909,7 +908,7 @@ static void bpy_module_delay_init(PyObject *bpy_proxy)
 	/* updating the module dict below will loose the reference to __file__ */
 	PyObject *filename_obj = PyModule_GetFilenameObject(bpy_proxy);
 
-	const char *filename_rel = _PyUnicode_AsString(filename_obj); /* can be relative */
+	const char *filename_rel = PyUnicode_AsUTF8(filename_obj); /* can be relative */
 	char filename_abs[1024];
 
 	BLI_strncpy(filename_abs, filename_rel, sizeof(filename_abs));
